@@ -1,0 +1,75 @@
+name: IP Address sign-in overview by User
+description: |
+  This query gives a summarisation of logons performed from a target IP address for each user in a given time period based on the SigninLogs and AADNonInteractiveUserSignInLogs tables.
+  This can be useful when investigating suspicious or malicious IP addresses to identify all affected accounts, potential password spraying, or shared infrastructure activity.
+  The notable query result columns are:
+  - UserPrincipalName, UserDisplayName, UserId: identifies the user account observed authenticating from the target IP.
+  - DeviceisManaged, DeviceTrusttype: indicates if the user's logon from the IP involved an Entra ID (Azure AD) registered/trusted device.
+  - StrongAuthSuccess: indicates if a strong second factor (such as 'text message', 'mobile app notification') was used by the user from the IP.
+  - LogonResultStats: gives the number of logons for each result code and result description per user.
+  - RiskDetailset: gives the risk event generated for the user's logon attempt from the IP.
+  - SampleLogonDetails: gives the last 10 authentication attempts by the user from the IP for each ResultType with the time stamp, authentication method, and result status.query:  |
+query:
+// Replace <FIXME> with the target IP address (e.g., "192.168.1.1")
+let targetIP = "<FIXME>";
+union 
+    (SigninLogs
+    | where IPAddress == targetIP
+    | extend 
+        DeviceDetail1 = parse_json(DeviceDetail), 
+        Status1 = parse_json(Status)),
+    (AADNonInteractiveUserSignInLogs
+    | where IPAddress == targetIP
+    | extend 
+        DeviceDetail1 = parse_json(DeviceDetail), 
+        Status1 = parse_json(Status))
+| extend 
+    DeviceisManaged = tostring(DeviceDetail1.isManaged), 
+    DeviceTrusttype = tostring(DeviceDetail1.trustType) 
+| extend ParsedFields = iif(AuthenticationDetails != "", parse_json(AuthenticationDetails), dynamic("[]")) 
+| mv-expand ParsedFields
+| extend 
+    AuthStatus = ParsedFields.succeeded, 
+    AuthMethod = ParsedFields.authenticationMethod, 
+    AuthDetail = iif(isnotempty(ParsedFields.authenticationMethodDetail), ParsedFields.authenticationMethodDetail, ParsedFields.authenticationStepResultDetail), 
+    AuthTime = tostring(ParsedFields.authenticationStepDateTime)
+| extend 
+    StrongAuthMethod = iif(AuthMethod !in ("Password", "", "Previously satisfied") and AuthStatus =~ "true", AuthMethod, ""), 
+    StrongAuthDetail = case(AuthMethod !in ("Password", "", "Previously satisfied") and AuthStatus == "true", AuthDetail, "")
+| extend 
+    LogonDetails = pack("AuthTime", AuthTime, "AuthMethod", AuthMethod, "AuthStatus", AuthStatus, "AuthDetail", AuthDetail, "Result", Status1), 
+    StrongAuthSuccess = bag_pack("AuthTime", AuthTime, "StrongAuthMethod", StrongAuthMethod, "StrongAuthDetail", StrongAuthDetail, "Status", iif(isnotempty(AuthTime), "true", "")), 
+    RiskDetailset = bag_pack("RiskDetails", RiskDetail, "RiskLevelDuringSignIn", RiskLevelDuringSignIn, "RiskState", RiskState, "RiskEventTypes", RiskEventTypes), 
+    ResultDescription = strcat(Status1.additionalDetails, ". ", ResultDescription) 
+| order by TimeGenerated desc    
+| summarize 
+    1stAttempt = min(CreatedDateTime), 
+    LastAttempt = max(CreatedDateTime), 
+    LogonDetails = make_list(LogonDetails, 10), 
+    StrongAuthSuccess = make_set_if(StrongAuthSuccess, isnotempty(StrongAuthMethod)), 
+    UserAgentSet = make_set(UserAgent), 
+    DeviceDetailSet = make_set(DeviceDetail1), 
+    DeviceisManaged = make_set(DeviceisManaged), 
+    DeviceTrusttype = make_set(DeviceTrusttype), 
+    AppDisplayNameSet = make_set(AppDisplayName), 
+    ClientAppUsedSet = make_set(ClientAppUsed), 
+    dcount_AuthTime = dcount(AuthTime), 
+    LogonTimeSet = make_set(AuthTime, 10), 
+    RiskDetailset = make_set_if(RiskDetailset, RiskState != "none") 
+    by UserPrincipalName, UserDisplayName, UserId, ResultType, AuthenticationRequirement, ResultDescription
+| summarize 
+    1stAttempt = min(1stAttempt), 
+    LastAttempt = max(LastAttempt), 
+    SampleLogonDetails = make_set(LogonDetails), 
+    StrongAuthSuccess = make_set(StrongAuthSuccess), 
+    UserAgentSet = make_set(UserAgentSet), 
+    DeviceDetailSet = make_set(DeviceDetailSet), 
+    AppDisplayNameSet = make_set(AppDisplayNameSet), 
+    LogonResultStats = make_set(pack("ResultType", ResultType, "Count", dcount_AuthTime, "AuthRequirement", AuthenticationRequirement, "ResultDetails", ResultDescription)), 
+    ClientAppUsedSet = make_set(ClientAppUsedSet), 
+    RiskDetailset = make_set(RiskDetailset), 
+    DeviceisManaged = make_set(DeviceisManaged), 
+    DeviceTrusttype = make_set(DeviceTrusttype) 
+    by UserPrincipalName, UserDisplayName, UserId
+| project-reorder 1stAttempt, LastAttempt, UserPrincipalName, UserDisplayName, UserId, DeviceisManaged, DeviceTrusttype, StrongAuthSuccess, LogonResultStats, UserAgentSet, DeviceDetailSet, AppDisplayNameSet, ClientAppUsedSet, RiskDetailset, SampleLogonDetails
+| order by LastAttempt desc
