@@ -1,4 +1,4 @@
-name: Network Connections to Inbound Email Domains 
+name: Endpoint Connections to Inbound Email Domains or URLs by User 
 description: |
   This query identifies successful outbound endpoint network connections made by users to domains embedded in inbound emails they received, correlating telemetry across EmailEvents, EmailUrlInfo, and DeviceNetworkEvents.
   This is useful during threat hunts or account compromise investigations when no prior phishing URL-click alert was triggered, helping analysts uncover missed phishing detections and identify the initial access vector.
