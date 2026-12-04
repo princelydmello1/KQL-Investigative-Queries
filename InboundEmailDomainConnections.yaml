@@ -1,0 +1,36 @@
+name: Network Connections to Inbound Email Domains 
+description: |
+  This query identifies successful outbound endpoint network connections made by users to domains embedded in inbound emails they received, correlating telemetry across EmailEvents, EmailUrlInfo, and DeviceNetworkEvents.
+  This is useful during threat hunts or account compromise investigations when no prior phishing URL-click alert was triggered, helping analysts uncover missed phishing detections and identify the initial access vector.
+  The notable query result columns are:
+  - InitiatingProcessAccountUpn, RecipientEmailAddress, RecipientObjectId: identifies the user whose process initiated the network connection.
+  - SenderFromAddress, EmailDirection: shows the sender address and confirms the email was inbound.
+  - Url, RemoteUrl: displays the full URL extracted from the email alongside the remote URL observed in endpoint network telemetry.
+  - EmailReceivedTime, ConnectionTime: provides the timestamps for when the email was received and when the first subsequent network connection occurred.
+  - d: indicates the elapsed time (in seconds) between email delivery and the earliest matching network connection.
+query: |
+// Replace <FIXME> with the target recipient email address or sender domain/address
+let targetEntity = "<FIXME>";
+let timeset = now(); // Replace with AlertStartTime
+let EndTime = datetime_add('day', -7, timeset);
+EmailEvents
+| where TimeGenerated between (EndTime .. timeset)
+| where RecipientEmailAddress contains targetEntity or SenderMailFromAddress contains targetEntity
+| join kind=inner (
+    EmailUrlInfo
+    | where TimeGenerated between (EndTime .. timeset)
+) on NetworkMessageId
+| summarize by Url, UrlDomain, RecipientEmailAddress, EmailReceivedTime = TimeGenerated, RecipientObjectId, SenderFromAddress, EmailDirection
+| join kind=inner (
+    DeviceNetworkEvents
+    | where TimeGenerated between (EndTime .. timeset)
+    | where ActionType == "ConnectionSuccess"
+    | extend UrlDomain = iif(RemoteUrl !startswith "http:" and RemoteUrl !startswith "https:", RemoteUrl, extract(@"https?://([a-zA-Z0-9\.\-\_]+)", 1, RemoteUrl))
+    | summarize by InitiatingProcessAccountUpn = tolower(InitiatingProcessAccountUpn), UrlDomain, ConnectionTime = TimeGenerated, RemoteUrl, InitiatingProcessAccountObjectId
+) on UrlDomain, $left.RecipientObjectId == $right.InitiatingProcessAccountObjectId
+| extend d = datetime_diff('second', ConnectionTime, EmailReceivedTime)
+| where d > 0 // The connection time should be after the email receipt time
+| summarize arg_min(d, EmailReceivedTime, ConnectionTime) by InitiatingProcessAccountUpn, RecipientEmailAddress, RemoteUrl, Url, RecipientObjectId, SenderFromAddress, EmailDirection
+// | where RemoteUrl !contains "gstatic.com" and RemoteUrl !contains "office365.com" // Uncomment and update to remove common FP domains
+| where EmailDirection == "Inbound"
+// | summarize dcount(Url), make_set(Url), make_set(SenderFromAddress) by RemoteUrl
