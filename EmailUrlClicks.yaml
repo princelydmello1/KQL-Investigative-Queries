@@ -1,0 +1,24 @@
+title: Post-Delivery Email URL Clicks
+description: |
+  This query identifies URL click events recorded in Defender for Office 365 Safe Links (UrlClickEvents) that correspond to URLs embedded in emails received by a target user, correlating telemetry across EmailEvents, EmailUrlInfo, and UrlClickEvents.
+  This is useful during account compromise investigations or threat hunts where no phishing alert was generated, allowing analysts to verify whether a user clicked a link in an email that bypassed initial detection.
+  The notable query result columns are:
+  - RecipientEmailAddress, AccountUpn: identifies the targeted user who received the email and clicked the URL.
+  - SenderFromAddress, EmailDirection: shows the sender address and whether the email was inbound, outbound, or intra-org.
+  - Url, UrlDomain: displays the exact URL clicked and its associated domain.
+  - EmailReceivedTime, TimeGenerated: provides the timestamps for when the email was received and when the URL click occurred.
+  - d: indicates the elapsed time (in seconds) between email delivery and the user's URL click.
+query: |
+  // Replace <FIXME> with the target recipient's email address
+  let targetEmail = "<FIXME>";
+  EmailEvents
+  | where RecipientEmailAddress contains targetEmail
+  | join kind=inner (
+      EmailUrlInfo
+  ) on NetworkMessageId
+  | summarize by Url, UrlDomain, RecipientEmailAddress, EmailReceivedTime = TimeGenerated, SenderFromAddress, EmailDirection
+  | join kind=inner (
+      UrlClickEvents
+  ) on Url, $left.RecipientEmailAddress == $right.AccountUpn
+  | extend d = datetime_diff('second', TimeGenerated, EmailReceivedTime)
+  | where d > 0 // The URL click time should be after the email receipt time
