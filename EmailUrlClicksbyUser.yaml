@@ -1,4 +1,4 @@
-title: Post-Delivery Email URL Clicks
+title: Post-Delivery Email URL Clicks By User
 description: |
   This query identifies URL click events recorded in Defender for Office 365 Safe Links (UrlClickEvents) that correspond to URLs embedded in emails received by a target user, correlating telemetry across EmailEvents, EmailUrlInfo, and UrlClickEvents.
   This is useful during account compromise investigations or threat hunts where no phishing alert was generated, allowing analysts to verify whether a user clicked a link in an email that bypassed initial detection.
