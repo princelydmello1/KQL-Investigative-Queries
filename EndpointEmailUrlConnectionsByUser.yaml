@@ -21,7 +21,7 @@ EmailEvents
     EmailUrlInfo
     | where TimeGenerated between (EndTime .. timeset)
 ) on NetworkMessageId
-| summarize by Url, UrlDomain, RecipientEmailAddress, EmailReceivedTime = TimeGenerated, RecipientObjectId, SenderFromAddress, EmailDirection
+| summarize by Url, UrlDomain, RecipientEmailAddress, EmailReceivedTime = TimeGenerated, RecipientObjectId, SenderFromAddress, EmailDirection, InternetMessageId, Subject
 // | where UrlDomain !contains "gstatic.com" and UrlDomain !contains "office365.com" // Uncomment and update to remove common FP domains
 | join kind=inner (
     DeviceNetworkEvents
