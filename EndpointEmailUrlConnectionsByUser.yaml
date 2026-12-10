@@ -36,7 +36,7 @@ EmailEvents
       | mv-expand Folder = RawEventData.Folders
       | mv-expand Item = Folder.FolderItems
       | extend InternetMessageId = trim(@"[<>\s]", tostring(Item.InternetMessageId))
-      | where isnotemtpy(InternetMessageId)
+      | where isnotempty(InternetMessageId)
       | project InternetMessageId, EmailAccessTime = Timestamp
       ) on InternetMessageId
   | project-away InternetMessageId1, NetworkMessageId1
