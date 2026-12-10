@@ -30,6 +30,18 @@ EmailEvents
 ) on UrlDomain, $left.RecipientObjectId == $right.InitiatingProcessAccountObjectId
 | extend d = datetime_diff('second', ConnectionTime, EmailReceivedTime)
 | where d > 0 // The connection time should be after the email receipt time
+| join kind=inner (
+      CloudAppEvents
+      | where ActionType == "MailItemsAccessed"
+      | mv-expand Folder = RawEventData.Folders
+      | mv-expand Item = Folder.FolderItems
+      | extend InternetMessageId = trim(@"[<>\s]", tostring(Item.InternetMessageId))
+      | where isnotemtpy(InternetMessageId)
+      | project InternetMessageId, EmailAccessTime = Timestamp
+      ) on InternetMessageId
+  | project-away InternetMessageId1, NetworkMessageId1
+  | extend d1 = datetime_diff('second', TimeGenerated, EmailReceivedTime)
+  | where d1 > 0 // The connection time should be after the email was opened
 | summarize arg_min(d, EmailReceivedTime, ConnectionTime) by InitiatingProcessAccountUpn, RecipientEmailAddress, RemoteUrl, Url, RecipientObjectId, SenderFromAddress, EmailDirection
 // | where RemoteUrl !contains "gstatic.com" and RemoteUrl !contains "office365.com" // Uncomment and update to remove common FP domains
 | where EmailDirection == "Inbound"
