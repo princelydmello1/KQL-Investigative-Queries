@@ -16,11 +16,13 @@ let EndTime = datetime_add('day', -7, timeset);
 EmailEvents
 | where TimeGenerated between (EndTime .. timeset)
 | where RecipientEmailAddress contains targetEntity or SenderMailFromAddress contains targetEntity
+| where EmailDirection != "Outbound"
 | join kind=inner (
     EmailUrlInfo
     | where TimeGenerated between (EndTime .. timeset)
 ) on NetworkMessageId
 | summarize by Url, UrlDomain, RecipientEmailAddress, EmailReceivedTime = TimeGenerated, RecipientObjectId, SenderFromAddress, EmailDirection
+// | where UrlDomain !contains "gstatic.com" and UrlDomain !contains "office365.com" // Uncomment and update to remove common FP domains
 | join kind=inner (
     DeviceNetworkEvents
     | where TimeGenerated between (EndTime .. timeset)
@@ -32,17 +34,15 @@ EmailEvents
 | where d > 0 // The connection time should be after the email receipt time
 | join kind=inner (
       CloudAppEvents
+      | where TimeGenerated between (EndTime .. timeset)
       | where ActionType == "MailItemsAccessed"
       | mv-expand Folder = RawEventData.Folders
       | mv-expand Item = Folder.FolderItems
       | extend InternetMessageId = trim(@"[<>\s]", tostring(Item.InternetMessageId))
       | where isnotempty(InternetMessageId)
-      | project InternetMessageId, EmailAccessTime = Timestamp
+      | project InternetMessageId, EmailAccessTime = TimeGenerated
       ) on InternetMessageId
-  | project-away InternetMessageId1, NetworkMessageId1
   | extend d1 = datetime_diff('second', TimeGenerated, EmailReceivedTime)
   | where d1 > 0 // The connection time should be after the email was opened
-| summarize arg_min(d, EmailReceivedTime, ConnectionTime) by InitiatingProcessAccountUpn, RecipientEmailAddress, RemoteUrl, Url, RecipientObjectId, SenderFromAddress, EmailDirection
-// | where RemoteUrl !contains "gstatic.com" and RemoteUrl !contains "office365.com" // Uncomment and update to remove common FP domains
-| where EmailDirection == "Inbound"
-// | summarize dcount(Url), make_set(Url), make_set(SenderFromAddress) by RemoteUrl
+  | summarize arg_min(d, EmailReceivedTime, ConnectionTime) by InitiatingProcessAccountUpn, RecipientEmailAddress, RemoteUrl, Url, RecipientObjectId, SenderFromAddress, EmailDirection
+  // | summarize dcount(Url), make_set(Url), make_set(SenderFromAddress) by RemoteUrl
